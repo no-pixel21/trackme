@@ -171,6 +171,7 @@ textarea{resize:vertical;min-height:64px}
 var CATS={arbeit:{n:"Arbeit",c:"var(--c-arbeit)"},privat:{n:"Privat",c:"var(--c-privat)"},lernen:{n:"Lernen",c:"var(--c-lernen)"},gesundheit:{n:"Gesundheit",c:"var(--c-gesundheit)"},einkauf:{n:"Einkauf",c:"var(--c-einkauf)"}};
 var PRIO={hi:{n:"Hoch",o:0},mid:{n:"Mittel",o:1},lo:{n:"Niedrig",o:2}};
 var REPS={none:"Einmalig",daily:"Täglich",weekdays:"Mo bis Fr",weekly:"Wöchentlich",monthly:"Monatlich"};
+var REMS=[["","Aus"],["0","Zur Uhrzeit"],["5","5 Minuten vorher"],["15","15 Minuten vorher"],["30","30 Minuten vorher"],["60","1 Stunde vorher"],["1440","1 Tag vorher"]];
 var WD=["Mo","Di","Mi","Do","Fr","Sa","So"];
 var KEY="tagesplaner-v1";
 
@@ -190,26 +191,15 @@ function weekdayName(s){return parse(s).toLocaleDateString("de-DE",{weekday:"lon
 var state={tasks:[],theme:"auto",pomos:{},notified:{}};
 var ui={view:"day",sel:today(),filter:"all",calY:new Date().getFullYear(),calM:new Date().getMonth()};
 
-function seed(){
-  var t0=today(),t1=addDays(t0,1),y=addDays(t0,-1);
-  var mk=function(o){return Object.assign({id:uid(),title:"",date:t0,time:"",prio:"mid",cat:"privat",repeat:"none",notes:"",remind:false,subs:[],subDone:{},done:[]},o)};
-  return [
-    mk({title:"Wochenplan durchgehen",time:"08:30",cat:"arbeit",repeat:"weekly",remind:true}),
-    mk({title:"Projektbericht abgeben",date:t1,time:"12:00",prio:"hi",cat:"arbeit",notes:"Beispielaufgabe: lösche oder ändere sie einfach."}),
-    mk({title:"Laufen gehen",time:"18:00",cat:"gesundheit",repeat:"weekdays"}),
-    mk({title:"Einkaufen",prio:"lo",cat:"einkauf",subs:[{t:"Milch"},{t:"Brot"},{t:"Obst"}]}),
-    mk({title:"Vokabeln wiederholen",time:"20:00",cat:"lernen",repeat:"daily"}),
-    mk({title:"Rechnung bezahlen",date:y,prio:"hi",cat:"privat"})
-  ];
-}
 function load(){
   try{
     var raw=localStorage.getItem(KEY);
-    if(raw){var s=JSON.parse(raw);if(s&&Array.isArray(s.tasks)){state=Object.assign(state,s);return}}
+    if(raw){var s=JSON.parse(raw);if(s&&Array.isArray(s.tasks)){state=Object.assign(state,s);
+      state.tasks.forEach(function(t){if(t.remind===true)t.remind=0;else if(typeof t.remind!=="number")t.remind=null});return}}
   }catch(e){}
-  state.tasks=seed();
+  state.tasks=[];
 }
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}syncNative()}
 
 /* ---------- Logik ---------- */
 function occursOn(t,ds){
@@ -380,10 +370,11 @@ function renderStats(){
     '<div class="tile"><div class="v">'+openAll+'</div><div class="k">Offene Einmal-Aufgaben</div></div></div>'+
     '<div class="card"><h3>Erledigt pro Tag</h3><div class="bars">'+bars+'</div></div>'+
     '<div class="card"><h3>Darstellung</h3><div class="seg" role="group" aria-label="Farbschema">'+th+'</div></div>'+
+    (hasNative()?'<div class="card"><h3>Benachrichtigungen</h3><div class="note">Erinnerungen kommen als Android-Benachrichtigung, auch wenn die App geschlossen ist. Öffne die App mindestens alle 30 Tage, damit neue Termine eingeplant werden.</div><div class="row"><button class="btn" data-act="notif-test">Test senden</button><button class="btn" data-act="notif-settings">Einstellungen</button></div></div>':'')+
     '<div class="card"><h3>Sicherung</h3><div class="note">Deine Aufgaben liegen nur in diesem Browser. Kopiere die Sicherung, um sie zu behalten oder auf ein anderes Gerät zu holen.</div>'+
     '<div class="row"><button class="btn" data-act="export">Sicherung kopieren</button><button class="btn" data-act="import-toggle">Einfügen</button></div>'+
     '<div id="imp" hidden><textarea id="imptxt" placeholder="Sicherung hier einfügen" aria-label="Sicherung einfügen"></textarea><button class="btn primary" style="margin-top:8px;width:100%" data-act="import">Importieren</button></div>'+
-    '<button class="btn danger" id="reset" data-act="reset">Alle Daten löschen</button></div>';
+    '<button class="btn" data-act="clear-done">Erledigte Aufgaben löschen</button><button class="btn danger" id="reset" data-act="reset">Alle Daten löschen</button></div>';
 }
 
 /* ---------- Navigation ---------- */
@@ -411,7 +402,7 @@ function openSheet(id,ds){
   var key=t?skey(t,ds):null;
   form=t?{id:t.id,title:t.title,date:t.date,time:t.time,prio:t.prio,cat:t.cat,repeat:t.repeat,notes:t.notes,remind:t.remind,
           subs:t.subs.map(function(s,i){return {t:s.t,on:(t.subDone[key]||[]).indexOf(i)>-1}}),key:key}
-        :{id:null,title:"",date:ds||ui.sel,time:"",prio:"mid",cat:"privat",repeat:"none",notes:"",remind:false,subs:[],key:null};
+        :{id:null,title:"",date:ds||ui.sel,time:"",prio:"mid",cat:"privat",repeat:"none",notes:"",remind:null,subs:[],key:null};
   drawSheet();
   $("#overlay").hidden=false;
   if(!t)setTimeout(function(){var f=$("#f-title");if(f)f.focus()},50);
@@ -433,7 +424,7 @@ function drawSheet(){
     '<div class="field"><label for="f-rep">Wiederholung</label><select id="f-rep">'+Object.keys(REPS).map(function(k){return '<option value="'+k+'"'+(f.repeat===k?" selected":"")+'>'+REPS[k]+'</option>'}).join("")+'</select></div>'+
     '<div class="field"><span class="lab">Schritte</span>'+subs+'<div class="sub"><input type="text" id="sub-new" placeholder="Schritt hinzufügen" aria-label="Neuer Schritt" maxlength="80"><button type="button" class="btn" style="flex:none;padding:9px 14px" data-act="sub-add">Hinzufügen</button></div></div>'+
     '<div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" maxlength="500">'+esc(f.notes)+'</textarea></div>'+
-    '<label class="sub" style="gap:10px"><input type="checkbox" id="f-remind"'+(f.remind?" checked":"")+' style="width:20px;height:20px"><span>Erinnerung zur Uhrzeit (nur bei geöffneter Seite)</span></label>'+
+    '<div class="field"><label for="f-remind">Benachrichtigung</label><select id="f-remind">'+REMS.map(function(r){return '<option value="'+r[0]+'"'+((f.remind===null?"":String(f.remind))===r[0]?" selected":"")+'>'+r[1]+'</option>'}).join("")+'</select><div class="note">Braucht eine Uhrzeit.</div></div>'+
     '<div class="row"><button type="button" class="btn" data-act="sheet-cancel">Abbrechen</button><button type="button" class="btn primary" data-act="sheet-save">Speichern</button></div>'+
     (f.id?'<button type="button" class="btn danger" id="f-del" data-act="sheet-del">Aufgabe löschen</button>':'');
 }
@@ -442,7 +433,7 @@ function syncForm(){
   var g=function(id){var e=document.getElementById(id);return e?e.value:null};
   form.title=g("f-title")||"";form.date=g("f-date")||form.date;form.time=g("f-time")||"";
   form.repeat=g("f-rep")||form.repeat;form.notes=g("f-notes")||"";
-  var r=document.getElementById("f-remind");form.remind=r?r.checked:false;
+  var rv=g("f-remind");if(rv!==null)form.remind=rv===""?null:Number(rv);
   form.subs.forEach(function(s,i){var v=g("sub-"+i);if(v!==null)s.t=v});
 }
 function saveForm(){
@@ -450,7 +441,7 @@ function saveForm(){
   var title=form.title.trim();
   if(!title){$("#f-err").hidden=false;$("#f-title").focus();return}
   var subs=form.subs.filter(function(s){return s.t.trim()});
-  var rec={title:title,date:form.date,time:form.time,prio:form.prio,cat:form.cat,repeat:form.repeat,notes:form.notes.trim(),remind:form.remind&&!!form.time,
+  var rec={title:title,date:form.date,time:form.time,prio:form.prio,cat:form.cat,repeat:form.repeat,notes:form.notes.trim(),remind:form.time?form.remind:null,
            subs:subs.map(function(s){return {t:s.t.trim()}})};
   var key=form.key||(form.repeat==="none"?form.date:ui.sel);
   var sd=[];subs.forEach(function(s,i){if(s.on)sd.push(i)});
@@ -505,6 +496,12 @@ document.addEventListener("click",function(e){
         state=Object.assign({tasks:[],theme:"auto",pomos:{},notified:{}},s);save();applyTheme();render();toast("Sicherung importiert");
       }catch(err){toast("Das ist keine gültige Sicherung")}
       break;
+    case "clear-done":
+      var before=state.tasks.length;
+      state.tasks=state.tasks.filter(function(t){return !(t.repeat==="none"&&isDone(t,t.date))});
+      save();render();toast((before-state.tasks.length)+" erledigte Aufgaben gelöscht");break;
+    case "notif-test":if(hasNative())window.AndroidBridge.test();break;
+    case "notif-settings":if(hasNative())window.AndroidBridge.openSettings();break;
     case "reset":
       if(el.dataset.sure){state.tasks=[];state.pomos={};state.notified={};save();render();toast("Alle Daten gelöscht")}
       else{el.dataset.sure="1";el.textContent="Wirklich alles löschen?"}
@@ -541,16 +538,45 @@ function applyTheme(){
   var r=document.documentElement;
   if(state.theme==="auto")r.removeAttribute("data-theme");else r.setAttribute("data-theme",state.theme);
 }
-function checkReminders(){
-  var n=new Date(),ds=fmt(n),hm=pad(n.getHours())+":"+pad(n.getMinutes());
-  state.tasks.forEach(function(t){
-    if(!t.remind||t.time!==hm||!occursOn(t,ds)||isDone(t,ds))return;
-    var k=t.id+ds+hm;if(state.notified[k])return;
-    state.notified[k]=1;toast("Jetzt: "+t.title);
-  });
-  var keys=Object.keys(state.notified);if(keys.length>200){state.notified={}}
+function remindDate(t,ds){
+  if(typeof t.remind!=="number"||!t.time)return null;
+  var p=parse(ds),h=t.time.split(":");
+  p.setHours(Number(h[0]),Number(h[1])-t.remind,0,0);return p;
 }
-load();applyTheme();render();
+function hash(x){var h=0;for(var i=0;i<x.length;i++){h=(h*31+x.charCodeAt(i))|0}return Math.abs(h)}
+function hasNative(){return !!(window.AndroidBridge&&window.AndroidBridge.schedule)}
+function syncNative(){
+  if(!hasNative())return;
+  try{
+    var out=[],now=Date.now(),t0=today();
+    for(var i=0;i<=31;i++){
+      var ds=addDays(t0,i);
+      state.tasks.forEach(function(t){
+        if(!occursOn(t,ds)||isDone(t,ds))return;
+        var p=remindDate(t,ds);if(!p||p.getTime()<=now)return;
+        var txt=t.remind===0?"Jetzt um "+t.time+" Uhr":"Um "+t.time+" Uhr, "+longDate(ds);
+        out.push({id:hash(t.id+ds),at:p.getTime(),title:t.title,text:txt});
+      });
+    }
+    out.sort(function(a,b){return a.at-b.at});
+    window.AndroidBridge.schedule(JSON.stringify(out.slice(0,150)));
+  }catch(e){}
+}
+function checkReminders(){
+  if(hasNative())return;
+  var n=Date.now(),t0=today();
+  [t0,addDays(t0,1)].forEach(function(ds){
+    state.tasks.forEach(function(t){
+      if(!occursOn(t,ds)||isDone(t,ds))return;
+      var p=remindDate(t,ds);if(!p)return;
+      var diff=n-p.getTime();if(diff<0||diff>60000)return;
+      var k=t.id+ds+t.remind;if(state.notified[k])return;
+      state.notified[k]=1;toast("Erinnerung: "+t.title+" um "+t.time+" Uhr");
+    });
+  });
+  if(Object.keys(state.notified).length>200)state.notified={};
+}
+load();applyTheme();render();syncNative();
 setInterval(tick,250);
 setInterval(checkReminders,15000);
 })();
