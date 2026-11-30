@@ -170,7 +170,7 @@ textarea{resize:vertical;min-height:64px}
 "use strict";
 var CATS={arbeit:{n:"Arbeit",c:"var(--c-arbeit)"},privat:{n:"Privat",c:"var(--c-privat)"},lernen:{n:"Lernen",c:"var(--c-lernen)"},gesundheit:{n:"Gesundheit",c:"var(--c-gesundheit)"},einkauf:{n:"Einkauf",c:"var(--c-einkauf)"}};
 var PRIO={hi:{n:"Hoch",o:0},mid:{n:"Mittel",o:1},lo:{n:"Niedrig",o:2}};
-var REPS={none:"Einmalig",daily:"Täglich",weekdays:"Mo bis Fr",weekly:"Wöchentlich",monthly:"Monatlich"};
+var REPS={none:"Einmalig",daily:"Täglich",weekdays:"Mo bis Fr",weekly:"Wöchentlich",days:"Bestimmte Wochentage",monthly:"Monatlich"};
 var REMS=[["","Aus"],["0","Zur Uhrzeit"],["5","5 Minuten vorher"],["15","15 Minuten vorher"],["30","30 Minuten vorher"],["60","1 Stunde vorher"],["1440","1 Tag vorher"]];
 var WD=["Mo","Di","Mi","Do","Fr","Sa","So"];
 var KEY="tagesplaner-v1";
@@ -209,11 +209,16 @@ function occursOn(t,ds){
   if(t.repeat==="daily")return true;
   if(t.repeat==="weekdays"){var w=b.getDay();return w>0&&w<6}
   if(t.repeat==="weekly")return a.getDay()===b.getDay();
+  if(t.repeat==="days")return (t.days||[]).indexOf((b.getDay()+6)%7)>-1;
   if(t.repeat==="monthly")return a.getDate()===b.getDate();
   return false;
 }
 var isDone=function(t,ds){return t.done.indexOf(ds)>-1};
 var skey=function(t,ds){return t.repeat==="none"?t.date:ds};
+function repLabel(t){
+  if(t.repeat==="days")return (t.days||[]).slice().sort().map(function(i){return WD[i]}).join(", ")||"Wochentage";
+  return REPS[t.repeat];
+}
 function passFilter(t){return ui.filter==="all"||t.cat===ui.filter}
 function cmp(a,b){
   var ta=a.time||"99:99",tb=b.time||"99:99";
@@ -270,7 +275,7 @@ function taskRow(t,ds){
   var done=isDone(t,ds),m="";
   if(t.time)m+='<span class="time">'+esc(t.time)+'</span>';
   m+='<span class="cat" style="--cc:'+CATS[t.cat].c+'">'+esc(CATS[t.cat].n)+'</span>';
-  if(t.repeat!=="none")m+='<span title="'+esc(REPS[t.repeat])+'" style="display:inline-flex;gap:4px;align-items:center">'+I.repeat+esc(REPS[t.repeat])+'</span>';
+  if(t.repeat!=="none")m+='<span title="'+esc(repLabel(t))+'" style="display:inline-flex;gap:4px;align-items:center">'+I.repeat+esc(repLabel(t))+'</span>';
   if(t.subs.length){var sd=(t.subDone[skey(t,ds)]||[]).length;m+='<span>'+sd+'/'+t.subs.length+' Schritte</span>'}
   if(ds<today()&&t.repeat==="none")m+='<span style="color:var(--hi);font-weight:600">'+esc(longDate(ds))+'</span>';
   return '<div class="task'+(done?" is-done":"")+'" style="--pr:var(--'+t.prio+')">'+
@@ -400,9 +405,9 @@ var form=null;
 function openSheet(id,ds){
   var t=id?state.tasks.find(function(x){return x.id===id}):null;
   var key=t?skey(t,ds):null;
-  form=t?{id:t.id,title:t.title,date:t.date,time:t.time,prio:t.prio,cat:t.cat,repeat:t.repeat,notes:t.notes,remind:t.remind,
+  form=t?{id:t.id,title:t.title,date:t.date,time:t.time,prio:t.prio,cat:t.cat,repeat:t.repeat,notes:t.notes,remind:t.remind,days:(t.days||[]).slice(),
           subs:t.subs.map(function(s,i){return {t:s.t,on:(t.subDone[key]||[]).indexOf(i)>-1}}),key:key}
-        :{id:null,title:"",date:ds||ui.sel,time:"",prio:"mid",cat:"privat",repeat:"none",notes:"",remind:null,subs:[],key:null};
+        :{id:null,title:"",date:ds||ui.sel,time:"",prio:"mid",cat:"privat",repeat:"none",notes:"",remind:null,days:[],subs:[],key:null};
   drawSheet();
   $("#overlay").hidden=false;
   if(!t)setTimeout(function(){var f=$("#f-title");if(f)f.focus()},50);
@@ -422,6 +427,7 @@ function drawSheet(){
     '<div class="field"><span class="lab">Priorität</span>'+opts(PRIO,f.prio,"f-prio")+'</div>'+
     '<div class="field"><span class="lab">Kategorie</span>'+opts(CATS,f.cat,"f-cat")+'</div>'+
     '<div class="field"><label for="f-rep">Wiederholung</label><select id="f-rep">'+Object.keys(REPS).map(function(k){return '<option value="'+k+'"'+(f.repeat===k?" selected":"")+'>'+REPS[k]+'</option>'}).join("")+'</select></div>'+
+    (f.repeat==="days"?'<div class="field"><span class="lab">Wochentage</span><div class="opts">'+WD.map(function(w,i){return '<button type="button" class="opt" data-act="f-day" data-i="'+i+'" aria-pressed="'+(f.days.indexOf(i)>-1)+'">'+w+'</button>'}).join("")+'</div><div class="err" id="f-derr" hidden>Wähle mindestens einen Wochentag.</div></div>':'')+
     '<div class="field"><span class="lab">Schritte</span>'+subs+'<div class="sub"><input type="text" id="sub-new" placeholder="Schritt hinzufügen" aria-label="Neuer Schritt" maxlength="80"><button type="button" class="btn" style="flex:none;padding:9px 14px" data-act="sub-add">Hinzufügen</button></div></div>'+
     '<div class="field"><label for="f-notes">Notizen</label><textarea id="f-notes" maxlength="500">'+esc(f.notes)+'</textarea></div>'+
     '<div class="field"><label for="f-remind">Benachrichtigung</label><select id="f-remind">'+REMS.map(function(r){return '<option value="'+r[0]+'"'+((f.remind===null?"":String(f.remind))===r[0]?" selected":"")+'>'+r[1]+'</option>'}).join("")+'</select><div class="note">Braucht eine Uhrzeit.</div></div>'+
@@ -440,8 +446,9 @@ function saveForm(){
   syncForm();
   var title=form.title.trim();
   if(!title){$("#f-err").hidden=false;$("#f-title").focus();return}
+  if(form.repeat==="days"&&!form.days.length){$("#f-derr").hidden=false;return}
   var subs=form.subs.filter(function(s){return s.t.trim()});
-  var rec={title:title,date:form.date,time:form.time,prio:form.prio,cat:form.cat,repeat:form.repeat,notes:form.notes.trim(),remind:form.time?form.remind:null,
+  var rec={title:title,date:form.date,time:form.time,prio:form.prio,cat:form.cat,repeat:form.repeat,days:form.repeat==="days"?form.days.slice().sort():[],notes:form.notes.trim(),remind:form.time?form.remind:null,
            subs:subs.map(function(s){return {t:s.t.trim()}})};
   var key=form.key||(form.repeat==="none"?form.date:ui.sel);
   var sd=[];subs.forEach(function(s,i){if(s.on)sd.push(i)});
@@ -506,6 +513,7 @@ document.addEventListener("click",function(e){
       if(el.dataset.sure){state.tasks=[];state.pomos={};state.notified={};save();render();toast("Alle Daten gelöscht")}
       else{el.dataset.sure="1";el.textContent="Wirklich alles löschen?"}
       break;
+    case "f-day":syncForm();var di=Number(el.dataset.i),dx=form.days.indexOf(di);if(dx>-1)form.days.splice(dx,1);else form.days.push(di);drawSheet();break;
     case "f-prio":syncForm();form.prio=el.dataset.v;drawSheet();break;
     case "f-cat":syncForm();form.cat=el.dataset.v;drawSheet();break;
     case "sub-on":syncForm();var i1=Number(el.dataset.i);form.subs[i1].on=!form.subs[i1].on;drawSheet();break;
@@ -520,6 +528,13 @@ document.addEventListener("click",function(e){
       if(el.dataset.sure){var id=form.id;state.tasks=state.tasks.filter(function(t){return t.id!==id});save();closeSheet();render()}
       else{el.dataset.sure="1";el.textContent="Wirklich löschen? Alle Wiederholungen entfallen."}
       break;
+  }
+});
+$("#sheet").addEventListener("change",function(e){
+  if(e.target.id==="f-rep"&&form){
+    syncForm();
+    if(form.repeat==="days"&&!form.days.length)form.days=[(parse(form.date).getDay()+6)%7];
+    drawSheet();
   }
 });
 $("#fab").addEventListener("click",function(){openSheet(null,ui.sel)});
